@@ -13,3 +13,7 @@ proyek/*/three.min.js
 # rahasia
 .env
 *api_key*
+
+# bytecode python
+__pycache__/
+*.pyc
