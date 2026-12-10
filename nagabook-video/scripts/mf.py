@@ -559,7 +559,14 @@ def cmd_render(a):
         n = int(round(dur * a.fps))
         print(f'[1/3] render {n} frame · {hal.W}×{hal.H} · {a.fps} fps · {dur:.1f} detik')
         enc = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', str(a.fps), '-c:v', 'mjpeg', '-i', '-',
-                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf), '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+                                # Frame Chrome = JPEG full-range (yuvj420p). Tanpa out_range=tv, ffmpeg baru (>=7)
+                                # meneruskan range penuh ke x264 -> hasil yuvj420p dan DITOLAK Instagram.
+                                '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p',
+                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf),
+                                '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.0',
+                                '-color_range', 'tv', '-colorspace', 'bt709',
+                                '-color_primaries', 'bt709', '-color_trc', 'bt709',
+                                '-movflags', '+faststart',
                                 str(sunyi)], stdin=subprocess.PIPE)
         t0 = time.time()
         for i in range(n):

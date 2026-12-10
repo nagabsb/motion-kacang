@@ -99,10 +99,18 @@ jobs:
       - name: Verifikasi hasil render
         shell: bash
         run: |
+          GAGAL=0
           for F in proyek/"$PROYEK"/*.mp4; do
             echo "== $F"
-            ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_frame_rate,nb_frames -of default=nw=1 "$F"
+            ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_frame_rate,nb_frames,pix_fmt,color_range,profile,level -of default=nw=1 "$F"
+            PF=$(ffprobe -v error -select_streams v:0 -show_entries stream=pix_fmt -of default=nw=1:nk=1 "$F")
+            echo "pix_fmt=$PF"
+            if [ "$PF" != "yuv420p" ]; then
+              echo "::error file=$F::pix_fmt=$PF — Instagram menolak selain yuv420p"
+              GAGAL=1
+            fi
           done
+          [ "$GAGAL" -eq 0 ] || exit 1
       - name: Upload hasil
         uses: actions/upload-artifact@v4
         with:
