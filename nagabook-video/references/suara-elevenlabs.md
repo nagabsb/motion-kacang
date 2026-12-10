@@ -29,7 +29,7 @@ Sambil menunggu, lanjutkan naskah.
 lingkungan saja, dan **jangan pernah menulis key ke file proyek, naskah, atau log**:
 ```bash
 ELEVENLABS_API_KEY=<key dari user> python3 <skill>/scripts/mf.py suara <proyek> daftar
-ELEVENLABS_API_KEY=<key> python3 <skill>/scripts/mf.py suara <proyek> vo "Kalimat adegan satu." --nama vo-01 --suara <voice_id>
+ELEVENLABS_API_KEY=<key> python3 <skill>/scripts/mf.py suara <proyek> vo "Kalimat adegan satu." --nama vo-01 --suara <voice_id> --nada hook
 ELEVENLABS_API_KEY=<key> python3 <skill>/scripts/mf.py suara <proyek> sfx "soft airy whoosh" --nama sfx-whoosh --dur 0.8
 ```
 Key juga dibaca dari `~/.config/elevenlabs/api_key` bila user menyimpannya di sana. Model bawaan
@@ -37,6 +37,41 @@ Key juga dibaca dari `~/.config/elevenlabs/api_key` bila user menyimpannya di sa
 Akun gratis tidak bisa memakai suara dari Voice Library lewat API: pilih dari `daftar`. Klip yang sudah ada
 tidak ditimpa kecuali `--timpa` (supaya kredit tidak terbuang tanpa sengaja). Kalau jaringan komputer kerja
 diblokir ("Forbidden", 401/403 terus), bilang jujur dan tawarkan jalur C/D — jangan berputar mencoba.
+
+### 1b. voice_settings WAJIB — tanpa ini suara terdatar dan owner menolak
+
+Setiap request `/v1/text-to-speech` **wajib** membawa `voice_settings`. Tanpa itu suara keluar datar.
+`mf.py suara` selalu mengirimnya; pilih preset lewat `--nada`:
+
+| `--nada` | stability | style | dipakai untuk |
+|---|---|---|---|
+| `biasa` (bawaan) | 0.35 | 0.45 | narasi netral |
+| `hook` | 0.30 | 0.55 | kalimat tuduhan/pembuka |
+| `akui` | 0.40 | 0.35 | kalimat yang mengakui perasaan pembaca |
+| `insight` | 0.30 | 0.50 | kalimat insight/penutup |
+
+`similarity_boost` 0.75 dan `use_speaker_boost` true untuk semua preset. Nilai bisa ditimpa langsung
+dengan `--stability`, `--style`, `--similarity-boost`, atau dimatikan dengan `--tanpa-boost`.
+
+**Batas nyata tiap model (diuji langsung, jangan diakali):**
+
+| model | `style` | `use_speaker_boost` | `stability` |
+|---|---|---|---|
+| `eleven_v3` | **diabaikan** (`can_use_style=false`) | **diabaikan** | **dibulatkan ke 0.0 / 0.5 / 1.0** |
+| `eleven_v4` / `eleven_v4_turbo` | diabaikan | diabaikan | **dipakai apa adanya** ✅ |
+| `eleven_multilingual_v2` | dipakai | dipakai | dipakai |
+
+Konsekuensinya: di `eleven_v3`, preset `hook` (0.30) dan `akui` (0.40) **sama-sama jadi 0.5** — perbedaan
+intonasi per kalimat hilang. Kalau memang butuh beda penekanan antar kalimat, pakai `--model eleven_v4`
+(stability tepat) atau `eleven_multilingual_v2` (style ikut dipakai). `mf.py` mencetak peringatan otomatis
+saat preset jatuh ke bucket yang sama.
+
+**Audio tag** (`[serious]`, `[sighs]`, `[whispers]`) hanya jadi intonasi di `eleven_v3`/`eleven_v4`.
+Di `eleven_multilingual_v2` tag **dibacakan sebagai kata** ("Serius lo udah PDKT…"), jadi `mf.py` membuang
+tag otomatis + memberi peringatan untuk model non-v3/v4. Verifikasi dengan
+`python3 <skill>/scripts/cek_tag.py <folder-audio>` — skrip ini membaca STT `scribe_v1` dan memastikan tag
+muncul sebagai `audio_event`, bukan `word`.
+
 
 **ElevenLabs hanya untuk suara dan efek suara.** Jangan pernah membuat gambar, video, atau musik berbayar
 di ElevenLabs tanpa diminta: visual selalu dibuat dengan kode skill ini.
@@ -120,6 +155,14 @@ bisa meleset ±1 dtk di tengah klip panjang → pecah VO per adegan). `kata.js` 
 suara tetap wajar; simpan aslinya), lalu tulis `tempo: 1.08` di entri VO itu supaya waktu kata ikut menyesuaikan. Turunkan waktu adegan dari kata kunci (`T('mesin')`, lihat `mesin.md`). Bila subtitle
 terasa mendahului/terlambat di satu tempat, koreksi angka di `kata.js` langsung.
 
+## 6b. Audio tag `[emosi]` merusak alignment — buang dari .json
+`mf.py suara` menyimpan `.json` alignment untuk SELURUH teks yang dikirim, termasuk tag `[penasaran] ` di depan.
+`mf.py kata` lalu membandingkan `teks.split()` dengan jumlah kata hasil alignment; tag terbaca sebagai kata tambahan
+→ jatuh ke perkiraan dan subtitle meleset. Setelah generate klip bertag, potong entri tag dari
+`characters` / `character_start_times_seconds` / `character_end_times_seconds` di tiap `vo-NN.json`
+(offset waktu tetap, karena waktu absolut per karakter) sebelum menjalankan `mf.py kata`.
+Cek: `kata.js` pertama harus mulai ≈ waktu kata pertama, bukan 0.0.
+
 ## 7. Efek suara & musik
 
 - **Satu bunyi per momen, dan jarang.** 3–7 efek per video 30–45 detik: benda besar muncul,
@@ -141,6 +184,10 @@ kata? → `mf.py render <proyek>`. Loudness dinormalkan otomatis ke ±-15 LUFS (
 
 - [ ] Gambar uji & naskah sudah disetujui sebelum generate
 - [ ] Perkiraan kredit disebut; 1 variasi per generate; adegan 1 dites dulu
+- [ ] **`voice_settings` ikut terkirim** (cek baris `voice_settings terkirim:` di output `mf.py suara`)
+- [ ] `--nada` dipilih per kalimat (hook/akui/insight), bukan satu nilai untuk semua
+- [ ] Kalau `--model eleven_v3`: sadar stability dibulatkan ke 0.0/0.5/1.0 — pakai `eleven_v4` bila butuh beda tipis
+- [ ] Audio tag lolos `cek_tag.py` (muncul sebagai `audio_event`, bukan `word`)
 - [ ] Suara/id/model tercatat di `naskah.md`
 - [ ] Berkas di `assets/audio/` dengan nama baku, durasi diukur
 - [ ] `SCENE.audio.vo` punya `teks`; `kata.js` dibuat; subtitle pas

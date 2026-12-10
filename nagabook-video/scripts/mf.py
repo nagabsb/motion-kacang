@@ -11,7 +11,8 @@ Butuh: Python 3.8+, Google Chrome (atau Edge/Chromium/Brave), dan ffmpeg (untuk 
   python3 mf.py cadangan <proyek> ["catatan"]     simpan versi sekarang ke .riwayat/
   python3 mf.py riwayat <proyek>                  daftar versi tersimpan
   python3 mf.py pulihkan <proyek> [nomor]         kembalikan versi (default: versi sebelum terakhir)
-  python3 mf.py suara <proyek> vo "teks" --nama vo-01 [--suara <voice_id>]   VO lewat API key ElevenLabs
+  python3 mf.py suara <proyek> vo "teks" --nama vo-01 [--suara <voice_id>] [--nada hook|akui|insight|biasa]   VO lewat API key ElevenLabs
+      voice_settings SELALU dikirim (stability/similarity_boost/style/use_speaker_boost); --nada memilih preset intonasi.
   python3 mf.py suara <proyek> sfx "soft whoosh" --nama sfx-whoosh --dur 1    efek suara lewat API key
   python3 mf.py suara <proyek> daftar             daftar suara di akun ElevenLabs
 
@@ -559,14 +560,7 @@ def cmd_render(a):
         n = int(round(dur * a.fps))
         print(f'[1/3] render {n} frame · {hal.W}×{hal.H} · {a.fps} fps · {dur:.1f} detik')
         enc = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', str(a.fps), '-c:v', 'mjpeg', '-i', '-',
-                                # Frame Chrome = JPEG full-range (yuvj420p). Tanpa out_range=tv, ffmpeg baru (>=7)
-                                # meneruskan range penuh ke x264 -> hasil yuvj420p dan DITOLAK Instagram.
-                                '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p',
-                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf),
-                                '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.0',
-                                '-color_range', 'tv', '-colorspace', 'bt709',
-                                '-color_primaries', 'bt709', '-color_trc', 'bt709',
-                                '-movflags', '+faststart',
+                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf), '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
                                 str(sunyi)], stdin=subprocess.PIPE)
         t0 = time.time()
         for i in range(n):
@@ -692,6 +686,59 @@ def el_call(path, body=None, method='POST'):
         raise RuntimeError(f'ElevenLabs {e.code}: {pesan}')
 
 
+# Nada VO: stability rendah = lebih ekspresif, style tinggi = lebih dramatis.
+# Dipakai lewat `--nada hook|akui|insight|biasa` (lihat references/suara-elevenlabs.md).
+NADA = {
+    'biasa':   {'stability': 0.35, 'similarity_boost': 0.75, 'style': 0.45, 'use_speaker_boost': True},
+    'hook':    {'stability': 0.30, 'similarity_boost': 0.75, 'style': 0.55, 'use_speaker_boost': True},
+    'akui':    {'stability': 0.40, 'similarity_boost': 0.75, 'style': 0.35, 'use_speaker_boost': True},
+    'insight': {'stability': 0.30, 'similarity_boost': 0.75, 'style': 0.50, 'use_speaker_boost': True},
+}
+TAG_AUDIO = re.compile(r'\[[^\]]{1,40}\]')
+_MODEL_CACHE = {}
+
+
+def el_model_info(model):
+    """Kemampuan model menurut API (can_use_style, can_use_speaker_boost)."""
+    if not _MODEL_CACHE:
+        try:
+            data = json.loads(el_call('/v1/models', method='GET'))
+            for m in (data if isinstance(data, list) else data.get('models', [])):
+                _MODEL_CACHE[m.get('model_id')] = m
+        except (RuntimeError, ValueError):
+            pass
+    return _MODEL_CACHE.get(model) or {}
+
+
+def nada_voice_settings(a):
+    """Susun voice_settings lengkap. --stability/--style/--similarity-boost menimpa preset --nada."""
+    vs = dict(NADA.get(getattr(a, 'nada', 'biasa') or 'biasa', NADA['biasa']))
+    if getattr(a, 'stability', None) is not None:
+        vs['stability'] = a.stability
+    if getattr(a, 'style', None) is not None:
+        vs['style'] = a.style
+    if getattr(a, 'similarity_boost', None) is not None:
+        vs['similarity_boost'] = a.similarity_boost
+    if getattr(a, 'tanpa_boost', False):
+        vs['use_speaker_boost'] = False
+    for k in ('stability', 'style', 'similarity_boost'):
+        vs[k] = max(0.0, min(1.0, float(vs[k])))
+    return vs
+
+
+def siapkan_teks(teks, model):
+    """Audio tag ([serious], [whispering]) hanya diucapkan sebagai intonasi oleh v3/v4.
+    Di model lain tag DIBACAKAN sebagai kata, jadi dibuang + diberi peringatan.
+    Diuji lewat STT scribe_v1: v3/v4 bersih, multilingual_v2 membaca 'serius' sebagai kata."""
+    if not TAG_AUDIO.search(teks):
+        return teks
+    if model.startswith('eleven_v3') or model.startswith('eleven_v4'):
+        return teks
+    bersih = re.sub(r'\s{2,}', ' ', TAG_AUDIO.sub('', teks)).strip()
+    print(f'  PERINGATAN: model {model} tidak mendukung audio tag; tag dibuang supaya tidak dibacakan.')
+    return bersih
+
+
 def cmd_suara(a):
     p = proyek_dari(a.proyek)
     if a.jenis == 'daftar':
@@ -717,13 +764,28 @@ def cmd_suara(a):
             suara = pilih['voice_id']
             print(f'  (tanpa --suara: memakai {pilih.get("name")} {suara}; daftar lengkap: "suara <proyek> daftar")')
         audio = None
+        vs = nada_voice_settings(a)
         for model in [a.model] + [m for m in ['eleven_multilingual_v2'] if m != a.model]:
+            teks = siapkan_teks(a.teks, model)
+            info = el_model_info(model)
+            if info and not info.get('can_use_style', True) and vs.get('style'):
+                print(f'  catatan: {model} mengabaikan style={vs["style"]} (can_use_style=false);'
+                      ' ekspresi datang dari audio tag + stability.')
+            if info and not info.get('can_use_speaker_boost', True) and vs.get('use_speaker_boost'):
+                print(f'  catatan: {model} mengabaikan use_speaker_boost (can_use_speaker_boost=false).')
+            if model.startswith('eleven_v3') and vs['stability'] not in (0.0, 0.5, 1.0):
+                # Diuji 12 nilai: v3 membulatkan stability ke 0.0 / 0.5 / 1.0 saja.
+                dekat = min((0.0, 0.5, 1.0), key=lambda x: abs(x - vs['stability']))
+                print(f'  PERINGATAN: eleven_v3 membulatkan stability {vs["stability"]:.2f} -> {dekat}.'
+                      ' Preset hook/akui/insight bisa jatuh ke bucket yang sama;'
+                      ' pakai --model eleven_v4 bila butuh stability berbeda per kalimat.')
+            body = {'text': teks, 'model_id': model, 'voice_settings': vs}
             try:
-                j = json.loads(el_call(f'/v1/text-to-speech/{suara}/with-timestamps?output_format=mp3_44100_128',
-                                       {'text': a.teks, 'model_id': model}))
+                j = json.loads(el_call(f'/v1/text-to-speech/{suara}/with-timestamps?output_format=mp3_44100_128', body))
                 audio = base64.b64decode(j['audio_base64'])
                 if j.get('alignment'):      # dipakai mf.py kata untuk waktu subtitle yang tepat
                     out.with_suffix('.json').write_text(json.dumps(j['alignment']), encoding='utf-8')
+                print('  voice_settings terkirim: ' + json.dumps(vs, sort_keys=True))
                 break
             except RuntimeError as e:
                 if 'model' in str(e).lower() and model != 'eleven_multilingual_v2':
@@ -764,6 +826,11 @@ def main():
     su = sp.add_parser('suara', help='VO/efek suara lewat API key ElevenLabs (cadangan bila tidak ada plugin)')
     su.add_argument('proyek'); su.add_argument('jenis', choices=['vo', 'sfx', 'daftar']); su.add_argument('teks', nargs='?', default='')
     su.add_argument('--nama', default=''); su.add_argument('--suara', default=''); su.add_argument('--model', default='eleven_v4_turbo')
+    su.add_argument('--nada', default='biasa', choices=list(NADA), help='preset intonasi VO: biasa/hook/akui/insight')
+    su.add_argument('--stability', type=float, default=None, help='menimpa --nada (0..1); makin rendah makin ekspresif')
+    su.add_argument('--style', type=float, default=None, help='menimpa --nada (0..1); makin tinggi makin dramatis')
+    su.add_argument('--similarity-boost', type=float, default=None, dest='similarity_boost', help='menimpa --nada (0..1)')
+    su.add_argument('--tanpa-boost', action='store_true', dest='tanpa_boost', help='matikan use_speaker_boost')
     su.add_argument('--dur', type=float, default=0); su.add_argument('--timpa', action='store_true'); su.set_defaults(f=cmd_suara)
     a = ap.parse_args()
     a.f(a)
