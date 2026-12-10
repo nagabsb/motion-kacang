@@ -11,8 +11,10 @@ Butuh: Python 3.8+, Google Chrome (atau Edge/Chromium/Brave), dan ffmpeg (untuk 
   python3 mf.py cadangan <proyek> ["catatan"]     simpan versi sekarang ke .riwayat/
   python3 mf.py riwayat <proyek>                  daftar versi tersimpan
   python3 mf.py pulihkan <proyek> [nomor]         kembalikan versi (default: versi sebelum terakhir)
-  python3 mf.py suara <proyek> vo "teks" --nama vo-01 [--suara <voice_id>] [--nada hook|akui|insight|biasa]   VO lewat API key ElevenLabs
-      voice_settings SELALU dikirim (stability/similarity_boost/style/use_speaker_boost); --nada memilih preset intonasi.
+  python3 mf.py suara <proyek> vo "teks" --nama vo-01 [--suara <voice_id>] [--model eleven_v3]   VO lewat API key ElevenLabs
+      Intonasi WAJIB lewat AUDIO TAG di dalam teks ([serious] [sighs] [whispers] [pause] [emphasize]).
+      voice_settings TIDAK dikirim (aturan owner); hanya bila --nada/--stability/--style dipakai eksplisit.
+      Tag hanya berfungsi di eleven_v3/v4 — di model lain tag DIBACAKAN, mf.py membuangnya otomatis.
   python3 mf.py suara <proyek> sfx "soft whoosh" --nama sfx-whoosh --dur 1    efek suara lewat API key
   python3 mf.py suara <proyek> daftar             daftar suara di akun ElevenLabs
 
@@ -560,7 +562,14 @@ def cmd_render(a):
         n = int(round(dur * a.fps))
         print(f'[1/3] render {n} frame · {hal.W}×{hal.H} · {a.fps} fps · {dur:.1f} detik')
         enc = subprocess.Popen([ff, '-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', str(a.fps), '-c:v', 'mjpeg', '-i', '-',
-                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf), '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+                                # Frame Chrome = JPEG full-range (yuvj420p). Tanpa out_range=tv, ffmpeg baru (>=7)
+                                # meneruskan range penuh ke x264 -> hasil yuvj420p dan DITOLAK Instagram.
+                                '-vf', 'scale=out_range=tv:out_color_matrix=bt709,format=yuv420p',
+                                '-c:v', 'libx264', '-preset', 'medium', '-crf', str(a.crf),
+                                '-pix_fmt', 'yuv420p', '-profile:v', 'high', '-level', '4.0',
+                                '-color_range', 'tv', '-colorspace', 'bt709',
+                                '-color_primaries', 'bt709', '-color_trc', 'bt709',
+                                '-movflags', '+faststart',
                                 str(sunyi)], stdin=subprocess.PIPE)
         t0 = time.time()
         for i in range(n):
@@ -711,8 +720,19 @@ def el_model_info(model):
 
 
 def nada_voice_settings(a):
-    """Susun voice_settings lengkap. --stability/--style/--similarity-boost menimpa preset --nada."""
-    vs = dict(NADA.get(getattr(a, 'nada', 'biasa') or 'biasa', NADA['biasa']))
+    """voice_settings OPSIONAL. Aturan owner: intonasi lewat AUDIO TAG, bukan voice_settings.
+
+    Default: None -> field voice_settings TIDAK dikirim sama sekali.
+    Hanya disusun bila --nada/--stability/--style/--similarity-boost/--tanpa-boost dipakai eksplisit.
+    """
+    pakai = (getattr(a, 'nada', None) not in (None, '')
+             or getattr(a, 'stability', None) is not None
+             or getattr(a, 'style', None) is not None
+             or getattr(a, 'similarity_boost', None) is not None
+             or getattr(a, 'tanpa_boost', False))
+    if not pakai:
+        return None
+    vs = dict(NADA.get(getattr(a, 'nada', None) or 'biasa', NADA['biasa']))
     if getattr(a, 'stability', None) is not None:
         vs['stability'] = a.stability
     if getattr(a, 'style', None) is not None:
@@ -768,24 +788,29 @@ def cmd_suara(a):
         for model in [a.model] + [m for m in ['eleven_multilingual_v2'] if m != a.model]:
             teks = siapkan_teks(a.teks, model)
             info = el_model_info(model)
-            if info and not info.get('can_use_style', True) and vs.get('style'):
+            if vs and info and not info.get('can_use_style', True) and vs.get('style'):
                 print(f'  catatan: {model} mengabaikan style={vs["style"]} (can_use_style=false);'
                       ' ekspresi datang dari audio tag + stability.')
-            if info and not info.get('can_use_speaker_boost', True) and vs.get('use_speaker_boost'):
+            if vs and info and not info.get('can_use_speaker_boost', True) and vs.get('use_speaker_boost'):
                 print(f'  catatan: {model} mengabaikan use_speaker_boost (can_use_speaker_boost=false).')
-            if model.startswith('eleven_v3') and vs['stability'] not in (0.0, 0.5, 1.0):
+            if vs and model.startswith('eleven_v3') and vs['stability'] not in (0.0, 0.5, 1.0):
                 # Diuji 12 nilai: v3 membulatkan stability ke 0.0 / 0.5 / 1.0 saja.
                 dekat = min((0.0, 0.5, 1.0), key=lambda x: abs(x - vs['stability']))
                 print(f'  PERINGATAN: eleven_v3 membulatkan stability {vs["stability"]:.2f} -> {dekat}.'
                       ' Preset hook/akui/insight bisa jatuh ke bucket yang sama;'
                       ' pakai --model eleven_v4 bila butuh stability berbeda per kalimat.')
-            body = {'text': teks, 'model_id': model, 'voice_settings': vs}
+            body = {'text': teks, 'model_id': model}
+            if vs:
+                body['voice_settings'] = vs
             try:
                 j = json.loads(el_call(f'/v1/text-to-speech/{suara}/with-timestamps?output_format=mp3_44100_128', body))
                 audio = base64.b64decode(j['audio_base64'])
                 if j.get('alignment'):      # dipakai mf.py kata untuk waktu subtitle yang tepat
                     out.with_suffix('.json').write_text(json.dumps(j['alignment']), encoding='utf-8')
-                print('  voice_settings terkirim: ' + json.dumps(vs, sort_keys=True))
+                if vs:
+                    print('  voice_settings terkirim: ' + json.dumps(vs, sort_keys=True))
+                else:
+                    print('  voice_settings TIDAK dikirim (intonasi dari audio tag)')
                 break
             except RuntimeError as e:
                 if 'model' in str(e).lower() and model != 'eleven_multilingual_v2':
@@ -826,7 +851,7 @@ def main():
     su = sp.add_parser('suara', help='VO/efek suara lewat API key ElevenLabs (cadangan bila tidak ada plugin)')
     su.add_argument('proyek'); su.add_argument('jenis', choices=['vo', 'sfx', 'daftar']); su.add_argument('teks', nargs='?', default='')
     su.add_argument('--nama', default=''); su.add_argument('--suara', default=''); su.add_argument('--model', default='eleven_v4_turbo')
-    su.add_argument('--nada', default='biasa', choices=list(NADA), help='preset intonasi VO: biasa/hook/akui/insight')
+    su.add_argument('--nada', default=None, choices=list(NADA), help='OPSIONAL: preset voice_settings. Default tidak mengirim voice_settings sama sekali (intonasi dari audio tag).')
     su.add_argument('--stability', type=float, default=None, help='menimpa --nada (0..1); makin rendah makin ekspresif')
     su.add_argument('--style', type=float, default=None, help='menimpa --nada (0..1); makin tinggi makin dramatis')
     su.add_argument('--similarity-boost', type=float, default=None, dest='similarity_boost', help='menimpa --nada (0..1)')
