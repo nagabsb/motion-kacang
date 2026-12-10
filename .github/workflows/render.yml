@@ -1,0 +1,120 @@
+name: Render video
+
+# Cara pakai:
+#  1) Otomatis: push perubahan di proyek/<nama>/ -> hanya proyek itu yang dirender
+#     (kalau yang berubah folder nagabook-video/ = kode bersama -> semua proyek dirender).
+#  2) Manual: tab Actions -> "Render video" -> Run workflow -> isi nama proyek (mis. salam-titipan).
+#     "sampai" = render N detik pertama saja untuk cek cepat (0 = penuh).
+#  Hasil: tab Actions -> klik run -> bagian Artifacts -> <nama>-mp4
+on:
+  push:
+    paths:
+      - 'proyek/**'
+      - 'nagabook-video/**'
+  workflow_dispatch:
+    inputs:
+      proyek:
+        description: 'Nama folder di proyek/ (kosong = semua proyek)'
+        required: false
+        default: ''
+      sampai:
+        description: 'Render N detik pertama saja untuk cek cepat (0 = penuh)'
+        required: false
+        default: '0'
+
+jobs:
+  daftar:
+    runs-on: ubuntu-latest
+    outputs:
+      proyek: ${{ steps.cari.outputs.proyek }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: cari
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_PROYEK: ${{ github.event.inputs.proyek }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          semua() { ls -d proyek/*/ 2>/dev/null | xargs -n1 basename | tr '\n' ' '; }
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            if [ -n "$IN_PROYEK" ]; then LIST="$IN_PROYEK"; else LIST="$(semua)"; fi
+          else
+            CHANGED="$(git diff --name-only "$BEFORE" "$SHA" 2>/dev/null || true)"
+            if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -q '^nagabook-video/'; then
+              LIST="$(semua)"
+            else
+              LIST="$(echo "$CHANGED" | grep '^proyek/' | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+            fi
+          fi
+          # buang yang bukan proyek (tidak punya scene.html)
+          JSON=$(python3 - "$LIST" <<'PY'
+          import json, os, sys
+          print(json.dumps([x for x in sys.argv[1].split() if os.path.isfile(f"proyek/{x}/scene.html")]))
+          PY
+          )
+          echo "proyek=$JSON" >> "$GITHUB_OUTPUT"
+          echo "Akan dirender: $JSON"
+
+  render:
+    needs: daftar
+    if: needs.daftar.outputs.proyek != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        proyek: ${{ fromJson(needs.daftar.outputs.proyek) }}
+    env:
+      MF_NO_SANDBOX: '1'
+      PROYEK: ${{ matrix.proyek }}
+      SAMPAI: ${{ github.event.inputs.sampai }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Pasang ffmpeg + Chrome
+        shell: bash
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y ffmpeg
+          which google-chrome >/dev/null 2>&1 || { wget -q https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb && sudo apt-get install -y ./google-chrome-stable_current_amd64.deb; }
+          ffmpeg -version | head -1
+          google-chrome --version
+      - name: Cek adegan (potret + cari error JS)
+        shell: bash
+        run: python3 nagabook-video/scripts/mf.py potret "proyek/$PROYEK" --t 0.5,3
+      - name: Render MP4
+        shell: bash
+        run: |
+          if [ -n "$SAMPAI" ] && [ "$SAMPAI" != "0" ]; then
+            python3 nagabook-video/scripts/mf.py render "proyek/$PROYEK" --sampai "$SAMPAI" --out "$PROYEK-cek.mp4"
+          else
+            python3 nagabook-video/scripts/mf.py render "proyek/$PROYEK" --out "$PROYEK.mp4"
+          fi
+      - name: Verifikasi hasil render
+        shell: bash
+        run: |
+          for F in proyek/"$PROYEK"/*.mp4; do
+            echo "== $F"
+            ffprobe -v error -show_entries format=duration:stream=codec_name,width,height,r_frame_rate,nb_frames -of default=nw=1 "$F"
+          done
+      - name: Upload hasil
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.proyek }}-mp4
+          path: proyek/${{ matrix.proyek }}/*.mp4
+          retention-days: 30
+      - name: Upload potret kalau gagal
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.proyek }}-debug
+          path: |
+            proyek/${{ matrix.proyek }}/lembar*.jpg
+            proyek/${{ matrix.proyek }}/.potret/
+          if-no-files-found: ignore

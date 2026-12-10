@@ -1,0 +1,25 @@
+<!--@TITLE Kartun Kacang · contoh multi-lokasi-->
+<!--@RASIO 9:16-->
+<!--@HEAD-->
+<!-- Gaya KARTUN KACANG · font: Poppins 600/800 (subtitle, judul, layar HP) -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;800&display=swap">
+<style>
+#stage{background:#14173F}
+#judul{position:absolute;left:0;width:100%;top:210px;text-align:center;visibility:hidden;z-index:76;font-family:'Poppins',sans-serif}
+#judul .j1{display:inline-block;background:#1D1B3A;color:#fff;font-weight:800;font-size:66px;line-height:1;padding:20px 38px;border-radius:22px;letter-spacing:.01em}
+#judul .j2{display:inline-block;margin-top:14px;background:#FFD23F;color:#1D1B3A;font-weight:800;font-size:72px;line-height:1;padding:18px 40px;border-radius:18px;transform:rotate(-3deg);box-shadow:0 8px 0 #1D1B3A}
+.muatFont{position:absolute;left:-9999px;top:0}
+</style>
+<!--@BODY-->
+<div id="judul"><div class="j1"></div><br><div class="j2"></div></div>
+<div class="muatFont" style="font:800 20px Poppins">a</div><div class="muatFont" style="font:600 20px Poppins">a</div>
+<!--@SCRIPT-->
+/* =====================================================================================
+   KARTUN KACANG — scene.html cuma "kerangka". Yang kamu edit sehari-hari: adegan.js (naskah, lokasi, aktor, kamera).
+   Kode bersama (jangan diedit per proyek) ada di assets/gaya/kartun-kacang/lib/ dan dipasang saat rakit.
+   ===================================================================================== */
+<!--@INCLUDE @gaya/kartun-kacang/lib/alat.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/tokoh.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/lokasi.js-->
+<!--@INCLUDE adegan.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/mesin-adegan.js-->

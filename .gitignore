@@ -1,0 +1,15 @@
+# hasil olahan, jangan di-commit
+*.mp4
+.potret*/
+lembar*.jpg
+.video-sunyi.mp4
+.mix.m4a*
+# index.html & pustaka hasil rakit dibuat ulang tiap render
+proyek/*/index.html
+proyek/*/gsap.min.js
+proyek/*/three.min.js
+# cadangan revisi lokal (opsional: hapus baris ini bila mau ikut di-commit)
+.riwayat/
+# rahasia
+.env
+*api_key*
