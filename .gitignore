@@ -17,3 +17,6 @@ proyek/*/three.min.js
 # bytecode python
 __pycache__/
 *.pyc
+
+# klip VO asli sebelum dipotong (hanya untuk revisi lokal)
+proyek/*/assets/audio/_raw/
