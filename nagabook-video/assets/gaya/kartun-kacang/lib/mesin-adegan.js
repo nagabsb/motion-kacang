@@ -58,7 +58,7 @@ function adegan(c,ad,t){const tl=Math.max(0,t-ad.t0);reset(c);c.clearRect(0,0,W,
   for(const a of ad.aktor||[]){const wr=TOKOH[a.tokoh];if(!wr)throw new Error('tokoh tidak dikenal: '+a.tokoh+' (ada: '+Object.keys(TOKOH).join(', ')+')');
     const pose=kunci(tl,a.pose||[[0,'diri']],POSE),eks=kunci(tl,a.ekspresi||[[0,'netral']],EKSPRESI);
     let x=a.x,fase=0;if(a.jalan){const k=seg(tl,a.jalan.a,a.jalan.b);x=lerp(a.x,a.jalan.x2,E.io(k));fase=(k>0&&k<1)?tl*9:0;}
-    pasang(c,cam,1);figur(c,{x,y:L.lantai+(a.dy||0),s:a.s||1,arah:a.arah||1,pose,ekspresi:eks,warna:wr,bicara:a.bisu?0:bukaMulut(t,a.tokoh),t:tl,biji:a.biji||0,jalan:fase,hp:a.hp});}
+    pasang(c,cam,1);figur(c,{x,y:L.lantai+(a.dy||0),s:a.s||1,arah:a.arah||1,pose,ekspresi:eks,warna:wr,bicara:(a.bicara===true&&!a.bisu)?bukaMulut(t,a.tokoh):0,t:tl,biji:a.biji||0,jalan:fase,hp:a.hp});}
   pasang(c,cam,1);
   for(const f of ad.efek||[]){const k=seg(tl,f.a,f.a+.28)*(1-seg(tl,f.b??1e9,(f.b??1e9)+.2));
     if(f.j==='haha')gelembung(c,f.x,f.y+Math.sin(tl*7+f.x)*5,f.teks||'HAHA',k,{rot:f.rot});

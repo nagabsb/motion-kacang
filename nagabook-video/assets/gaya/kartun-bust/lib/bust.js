@@ -93,5 +93,5 @@ function bust(c,cam,o){const t=o.t||0,r=o.garis??13;XC.setTransform(1,0,0,1,0,0)
 MODE.bust=function(c,ad,tl,t){const cam=kameraAdegan(ad,tl);
   if(ad.bg)latarWarna(c,ad.bg,t);else{const L=LOKASI[ad.lokasi];if(!L)throw new Error('lokasi tidak dikenal: '+ad.lokasi+' (ada: '+Object.keys(LOKASI).join(', ')+')');L.gambar(c,cam,t);}
   for(const a of ad.bust||[]){const pose=kunci(tl,a.pose||[[0,'santai']],POSEB),eks=kunci(tl,a.ekspresi||[[0,'netral']],EKSPRESI);
-    bust(c,cam,{tokoh:a.tokoh,x:a.x??W/2,y:a.y??1390,s:a.s||1,arah:a.arah||1,pose,ekspresi:eks,bicara:a.bisu?0:bukaMulut(t,a.tokoh),biji:a.biji||0,hp:a.hp,t:tl,garis:a.garis});}
+    bust(c,cam,{tokoh:a.tokoh,x:a.x??W/2,y:a.y??1390,s:a.s||1,arah:a.arah||1,pose,ekspresi:eks,bicara:(a.bicara===true&&!a.bisu)?bukaMulut(t,a.tokoh):0,biji:a.biji||0,hp:a.hp,t:tl,garis:a.garis});}
   reset(c);lapisKartu(c,ad,tl,t);vinyet(c,ad.vinyet??.14);};
