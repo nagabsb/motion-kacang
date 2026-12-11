@@ -1,0 +1,24 @@
+<!--@TITLE Kartun Bust · contoh multi-lokasi-->
+<!--@RASIO 9:16-->
+<!--@HEAD-->
+<!-- Gaya KARTUN BUST · font Poppins dibundel lokal (assets/fonts) supaya jalan tanpa internet di VPS -->
+<style>
+@font-face{font-family:'Poppins';font-weight:600;src:url(fonts/Poppins-SemiBold.ttf)}
+@font-face{font-family:'Poppins';font-weight:800;src:url(fonts/Poppins-ExtraBold.ttf)}
+#stage{background:#14173F}
+.muatFont{position:absolute;left:-9999px;top:0}
+</style>
+<!--@BODY-->
+<div class="muatFont" style="font:800 20px Poppins">a</div><div class="muatFont" style="font:600 20px Poppins">a</div>
+<!--@SCRIPT-->
+/* =====================================================================================
+   KARTUN BUST — scene.html cuma kerangka. Yang kamu edit sehari-hari: adegan.js.
+   Kode bersama (jangan diedit per proyek): kartun-kacang/lib (alat, tokoh, lokasi, mesin-adegan) + kartun-bust/lib (bust, kartu).
+   ===================================================================================== */
+<!--@INCLUDE @gaya/kartun-kacang/lib/alat.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/tokoh.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/lokasi.js-->
+<!--@INCLUDE @gaya/kartun-bust/lib/bust.js-->
+<!--@INCLUDE @gaya/kartun-bust/lib/kartu.js-->
+<!--@INCLUDE adegan.js-->
+<!--@INCLUDE @gaya/kartun-kacang/lib/mesin-adegan.js-->
